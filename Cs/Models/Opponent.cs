@@ -259,7 +259,7 @@ public class Opponent
                     if (isMissing)
                         yield break;
                     isMissing = true;
-                    missingTile = (Tile.TileValue)(i * 8);
+                    missingTile = (Tile.TileValue)((i + offset) * 8);
                     break;
                 }
                 // 有不是幺九牌即不符合国士

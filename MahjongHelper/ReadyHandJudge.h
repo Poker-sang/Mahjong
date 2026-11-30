@@ -130,7 +130,7 @@ inline List<Tile ^> ^ Opponent::ThirteenOrphansJudge()
             if (shortage)
                 return tempReturn;
             shortage = true;
-            shortTile = i * 8;
+            shortTile = (i + temp) * 8;
         } // 有不是幺九牌即不符合国士
         else if (Hands[i]->Val != (i + temp) * 8)
             return tempReturn;
@@ -241,7 +241,6 @@ inline List<Block ^> ^ Opponent::GetBlocks(List<Block ^> ^ &blocks)
                 block->Integrity = Block::EIntegrityType::TypeEx;
                 errBlocks->Add(block);
                 // 特殊标记
-                errBlocks->Add(new Block(0));
                 errBlocks->Add(new Block(0));
                 errBlocks->Add(new Block(0));
             } else

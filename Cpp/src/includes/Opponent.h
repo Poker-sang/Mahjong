@@ -175,7 +175,7 @@ public:
         // 这两块不完整型总张数
         auto jointedBlock = Block(0, frontBlock.Len + 1 + followBlock.Len);
         // 复制该不完整型所有牌
-        auto jointedHands = TileList(Hands.begin() + frontBlock.Loc, Hands.begin() + jointedBlock.Len - 1);
+        auto jointedHands = TileList(Hands.begin() + frontBlock.Loc, Hands.begin() + followBlock.LastLoc() + 1);
         // 插入一张中间隔的牌
         jointedHands.insert(jointedHands.begin() + frontBlock.Len, tempReadyHands);
         return std::make_shared<std::tuple<TileList, Block, Tile>>(jointedHands, jointedBlock, tempReadyHands);
@@ -242,7 +242,7 @@ public:
                 if (isMissing)
                     return readyHands;
                 isMissing = true;
-                missingTile = i * 8;
+                missingTile = (i + offset) * 8;
             }
             // 有不是幺九牌即不符合国士
             else if (Hands[i].Value != (i + offset) * 8)
