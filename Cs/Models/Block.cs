@@ -110,6 +110,10 @@ public record Block : ISequential
         // 每次循环记录一个组
         for (var i = 0; i < groups.Length; ++i)
         {
+            // 原手牌和试加听张后，同一种牌都不能超过四张
+            if (groups[i].Len > 4)
+                return false;
+
             // 该组牌数
             switch (groups[i].Len - groups[i].Confirmed)
             {
@@ -202,13 +206,10 @@ public record Block : ISequential
         if (hands[Loc + Len - 1].IntVal % 16 is 8 || hands[Loc + Len - 1].IntVal / 8 > 5)
             --last;
         var tempBlock = new Block(0, Len + 1);
-        var tempTile = first;
         // 每张牌都插入尝试一次（遍历）
-        for (var i = 0; i < last - first + 1; ++i, ++tempTile)
+        for (var tempTile = first; tempTile <= last; ++tempTile)
         {
-            // 重新复制所有牌
             var tempHands = hands.GetRange(Loc, Len);
-            // 插入尝试的牌
             _ = tempHands.TileIn(new(tempTile));
             if (mode ?
                 // 雀面不完整型且遍历、去对后完整，则听牌

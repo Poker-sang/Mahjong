@@ -1,7 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <memory>
-#include <ranges>
+#include <tuple>
 #include <vector>
 
 #include "Block.h"
@@ -32,11 +33,10 @@ public:
     /// <param name="index">打的牌的序号</param>
     Tile TileOut(const int index)
     {
-        // 放入牌河
-        Discards.emplace_back(Hands[index]);
-        // 删除元素
+        const auto tile = Hands.at(index);
+        Discards.emplace_back(tile);
         Hands.erase(Hands.begin() + index);
-        return Hands[index];
+        return tile;
     }
 
     /// <summary>
@@ -46,13 +46,7 @@ public:
     /// <returns>插入牌的位置</returns>
     int TileIn(Tile tile)
     {
-        auto index = 0;
-        // 找到进张插入的位置
-        while (index < static_cast<int>(Hands.size()) && tile.Value > Hands[index].Value)
-            ++index;
-        // 插入牌
-        Hands.emplace(Hands.begin() + index, tile);
-        return index;
+        return ::TileIn(Hands, tile);
     }
 
     /// <summary>
@@ -61,20 +55,23 @@ public:
     /// <returns>听的牌</returns>
     [[nodiscard]] TileList ReadyHandJudge() const
     {
-        auto readyHands = TileList();
-        auto sevenPairsFlag = false;
+        if (Hands.size() > 13 || Hands.size() % 3 != 1)
+            return {};
 
-        // 如果没有副露（特殊牌型判断）
+        std::shared_ptr<Tile> sevenPairs;
         if (Melds.empty()) {
             if (auto readyHandsList = ThirteenOrphansJudge(); !readyHandsList.empty())
                 return readyHandsList;
 
-            if (const auto tile = SevenPairsJudge(); tile != nullptr) {
-                readyHands.emplace_back(tile->Value);
-                sevenPairsFlag = true;
-            }
-            // 有可能复合二杯口，故听牌后不退出（会进入case 1或2）
+            sevenPairs = SevenPairsJudge();
         }
+
+        // 块内遍历、跨块连接和七对子可能听同一张牌
+        auto readyHands = TileList();
+        const auto addReadyHand = [&readyHands](const Tile& tile) {
+            if (std::ranges::find(readyHands, tile.Value, &Tile::Value) == readyHands.end())
+                readyHands.emplace_back(tile);
+        };
         auto blocks = std::vector<Block>();
         auto errBlocks = GetBlocks(blocks);
 
@@ -84,21 +81,21 @@ public:
         // 二杯口缺雀头会在这里出现
         case 1: {
             // 将此不完整型遍历
-            readyHands.append_range(errBlocks[0].Traversal(Hands, true));
-            const auto index = std::ranges::find_if(blocks, [errBlocks](const Block block) { return block.Loc == errBlocks[0].Loc; }) - blocks.begin();
+            readyHands = errBlocks[0].Traversal(Hands, true);
+            const auto index = std::ranges::find(blocks, errBlocks[0].Loc, &Block::Loc) - blocks.begin();
             // 与前块连接
             if (index != 0) {
                 const auto joint = JointBlocks(blocks[index - 1], blocks[index]);
                 // 如果该牌组完整，则记听一面
-                if (joint != nullptr && std::get<1>(*joint).IgnoreEyesJudge(std::get<0>(*joint)) == true)
-                    readyHands.emplace_back(std::get<2>(*joint));
+                if (joint != nullptr && std::get<1>(*joint).IgnoreEyesJudge(std::get<0>(*joint)))
+                    addReadyHand(std::get<2>(*joint));
             }
             // 与后块连接
             if (index != static_cast<long long>(blocks.size()) - 1) {
                 const auto joint = JointBlocks(blocks[index], blocks[index + 1]);
                 // 如果该牌组是雀头完整型，则记听一面
-                if (joint != nullptr && std::get<1>(*joint).IgnoreEyesJudge(std::get<0>(*joint)) == true)
-                    readyHands.emplace_back(std::get<2>(*joint));
+                if (joint != nullptr && std::get<1>(*joint).IgnoreEyesJudge(std::get<0>(*joint)))
+                    addReadyHand(std::get<2>(*joint));
             }
 
             break;
@@ -107,15 +104,15 @@ public:
         // 二杯口缺面子会在这里出现
         case 2: {
             if (errBlocks[1].IgnoreEyesJudge(Hands))
-                readyHands.append_range(errBlocks[0].Traversal(Hands, false));
+                readyHands = errBlocks[0].Traversal(Hands, false);
             if (errBlocks[0].IgnoreEyesJudge(Hands))
-                readyHands.append_range(errBlocks[1].Traversal(Hands, false));
+                std::ranges::for_each(errBlocks[1].Traversal(Hands, false), addReadyHand);
             break;
         }
         // 有三块不完整型（两块半不完整型（3n+1），一块雀头完整型（3n+2））
         case 3: {
             // 如果3n+2的不完整型夹在中间或不是雀头完整型，则无听
-            const auto eyesIndex = std::ranges::find_if(errBlocks, [](const Block eyesBlock) { return eyesBlock.Integrity == Block::IntegrityType::Type2; }) - errBlocks.begin();
+            const auto eyesIndex = std::ranges::find(errBlocks, Block::IntegrityType::Type2, &Block::Integrity) - errBlocks.begin();
 
             if (eyesIndex == 1 || !errBlocks[eyesIndex].IgnoreEyesJudge(Hands))
                 break;
@@ -127,7 +124,7 @@ public:
                 break;
             // 如果该牌组完整，则记听一面
             if (std::get<1>(*joint).IntegrityJudge(std::get<0>(*joint)))
-                readyHands.emplace_back(std::get<2>(*joint));
+                addReadyHand(std::get<2>(*joint));
             break;
         }
         // 有两块不完整型（一块雀半完整型（3n），一块半不完整型（3n+1））
@@ -140,7 +137,7 @@ public:
                 break;
             // 如果该牌组是雀头完整型，则记听一面
             if (std::get<1>(*joint).IgnoreEyesJudge(std::get<0>(*joint)))
-                readyHands.emplace_back(std::get<2>(*joint));
+                addReadyHand(std::get<2>(*joint));
 
             break;
         }
@@ -148,9 +145,8 @@ public:
             break;
         }
 
-        // 如果是七对子，且听多张牌，则为二杯口，删除七对子的听牌，否则会重复
-        if (sevenPairsFlag && readyHands.size() > 1)
-            readyHands.erase(readyHands.begin());
+        if (sevenPairs)
+            addReadyHand(*sevenPairs);
         return readyHands;
     }
 
@@ -170,8 +166,6 @@ public:
             return nullptr;
         // 临时记录中间隔的牌（可能是铳牌）
         auto tempReadyHands = Tile(Hands[frontBlock.LastLoc()].Value + 1);
-        // 临时用来判断的牌组
-
         // 这两块不完整型总张数
         auto jointedBlock = Block(0, frontBlock.Len + 1 + followBlock.Len);
         // 复制该不完整型所有牌
@@ -187,6 +181,9 @@ public:
     /// <returns>听的牌</returns>
     [[nodiscard]] std::shared_ptr<Tile> SevenPairsJudge() const
     {
+        if (Hands.size() != 13)
+            return nullptr;
+
         // 多出来的单张
         auto single = false;
         // 该单张牌位置
@@ -218,6 +215,9 @@ public:
     /// <returns>听牌</returns>
     [[nodiscard]] TileList ThirteenOrphansJudge() const
     {
+        if (Hands.size() != 13)
+            return {};
+
         // 是否缺了某张幺九牌（0或1）
         auto isMissing = false;
         // 是否多了某张幺九牌（0或1）
@@ -284,7 +284,7 @@ public:
             }
         // 最后一块的记录单独实现
         {
-            blocks.emplace_back(tempLoc, Hands.size() - tempLoc);
+            blocks.emplace_back(tempLoc, static_cast<int>(Hands.size()) - tempLoc);
             if (blocks.back().Integrity != Block::IntegrityType::Type0)
                 errBlocks.emplace_back(blocks.back());
             if (errBlocks.size() == 4)

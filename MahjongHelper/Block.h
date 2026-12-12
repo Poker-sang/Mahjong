@@ -101,6 +101,10 @@ public:
         }
         //每次循环记录一个组
         for (auto i = 0; i < groups->Count; ++i) {
+            // 原手牌和试加听张后，同一种牌都不能超过四张
+            if (groups[i]->Len > 4)
+                return false;
+
             //该组牌数
             switch (groups[i]->Len - groups[i]->Confirmed) {
                 //刚好全部确定
@@ -187,20 +191,14 @@ public:
             --last;
         auto tempBlock = new Block(0);
         tempBlock->Len = Len + 1;
-        auto tempTile = first;
         auto tempReturn = new List<Tile ^>();
-        //每张牌都插入尝试一次（遍历）
-        for (auto i = 0; i < last - first + 1; ++i, ++tempTile) {
-            auto tempHands = new List<Tile ^>();
-            //重新复制所有牌
-            for (auto j = FirstLoc; j < FirstLoc + Len; ++j)
-                tempHands->Add(new Tile(hands[j]->Val));
-            //插入尝试的牌
-            TileIn(tempHands, new Tile(tempTile));
-            //雀面不完整型且遍历、去对后完整，则听牌
-            //面子不完整型且遍历后完整，则听牌
-            if (mode && tempBlock->IgnoreEyesJudge(tempHands) || !mode && tempBlock->IntegrityJudge(tempHands, -1))
-                tempReturn->Add(new Tile(tempTile));
+        // 每张牌都插入尝试一次（遍历）
+        for (auto tempTile = first; tempTile <= last; ++tempTile) {
+            auto tempHands = hands->GetRange(FirstLoc, Len);
+            auto tile = new Tile(tempTile);
+            TileIn(tempHands, tile);
+            if (mode ? tempBlock->IgnoreEyesJudge(tempHands) : tempBlock->IntegrityJudge(tempHands, -1))
+                tempReturn->Add(tile);
         }
         return tempReturn;
     }

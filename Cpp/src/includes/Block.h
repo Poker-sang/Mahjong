@@ -86,6 +86,10 @@ public:
         }
         // 每次循环记录一个组
         for (auto i = 0; i < static_cast<int>(groups.size()); ++i) {
+            // 原手牌和试加听张后，同一种牌都不能超过四张
+            if (groups[i].Len > 4)
+                return false;
+
             // 该组牌数
             switch (groups[i].Len - groups[i].Confirmed) {
             // 刚好全部确定
@@ -173,13 +177,10 @@ public:
         if (hands[Loc + Len - 1].Value % 16 == 8 || hands[Loc + Len - 1].Value / 8 > 5)
             --last;
         auto tempBlock = Block(0, Len + 1);
-        auto tempTile = first;
         auto readyHands = TileList();
         // 每张牌都插入尝试一次（遍历）
-        for (auto i = 0; i < last - first + 1; ++i, ++tempTile) {
-            // 重新复制所有牌
+        for (auto tempTile = first; tempTile <= last; ++tempTile) {
             auto tempHands = std::vector(hands.begin() + Loc, hands.begin() + Loc + Len);
-            // 插入尝试的牌
             TileIn(tempHands, Tile(tempTile));
             if (mode // 雀面不完整型且遍历、去对后完整，则听牌
                     ? tempBlock.IgnoreEyesJudge(tempHands)

@@ -2,7 +2,14 @@
 #include "Block.h"
 
 namespace MahjongHelper {
-inline int BoolToInt(const bool _bool) { return _bool ? 1 : 0; }
+// 块内遍历、跨块连接和七对子可能听同一张牌，按牌值去重
+inline void AddReadyHand(List<Tile ^> ^ readyHands, Tile ^ tile)
+{
+    for each (auto existing in readyHands)
+        if (existing->Val == tile->Val)
+            return;
+    readyHands->Add(tile);
+}
 
 /// <summary>
 /// 听牌判断（在摸牌前判断）
@@ -11,20 +18,16 @@ inline int BoolToInt(const bool _bool) { return _bool ? 1 : 0; }
 inline List<Tile ^> ^ Opponent::ReadyHandJudge()
 {
     auto readyHands = new List<Tile ^>();
-    auto sevenPairsFlag = false;
+    if (Hands->Count > 13 || Hands->Count % 3 != 1)
+        return readyHands;
 
-    // 如果没有副露（特殊牌型判断）
+    Tile ^ sevenPairs = nullptr;
     if (Melds == 0) {
-        auto readyHandsList = new List<Tile ^>(ThirteenOrphansJudge());
+        auto readyHandsList = ThirteenOrphansJudge();
         if (readyHandsList->Count != 0)
             return readyHandsList;
 
-        auto tile = SevenPairsJudge();
-        if (SevenPairsJudge() != nullptr) {
-            readyHands->Add(tile);
-            sevenPairsFlag = true;
-        }
-        // 有可能复合二杯口，故听牌后不退出（会进入case 1或2）
+        sevenPairs = SevenPairsJudge();
     }
 
     List<Block ^> ^ blocks = nullptr;
@@ -36,21 +39,21 @@ inline List<Tile ^> ^ Opponent::ReadyHandJudge()
         // 两杯口会在这里出现
     case 1: {
         // 将此不完整型遍历
-        readyHands->AddRange(errBlocks[0]->Traversal(Hands, true));
+        readyHands = errBlocks[0]->Traversal(Hands, true);
         const auto index = blocks->IndexOf(errBlocks[0]);
         // 与前块连接
         if (index != 0) {
             auto joint = JointBlocks(blocks[index - 1], blocks[index]);
             // 如果该牌组完整，则记听一面
             if (joint != nullptr && joint->Item2->IgnoreEyesJudge(joint->Item1))
-                readyHands->Add(joint->Item3);
+                AddReadyHand(readyHands, joint->Item3);
         }
         // 与后块连接
         if (index != blocks->Count - 1) {
             auto joint = JointBlocks(blocks[index], blocks[index + 1]);
             // 如果该牌组是雀头完整型，则记听一面
             if (joint != nullptr && joint->Item2->IgnoreEyesJudge(joint->Item1))
-                readyHands->Add(joint->Item3);
+                AddReadyHand(readyHands, joint->Item3);
         }
 
         break;
@@ -58,9 +61,10 @@ inline List<Tile ^> ^ Opponent::ReadyHandJudge()
     // 有两块不完整型（一块面子不完整型（3n+2），一块雀头完整型（3n+2））
     case 2: {
         if (errBlocks[1]->IgnoreEyesJudge(Hands))
-            readyHands->AddRange(errBlocks[0]->Traversal(Hands, false));
+            readyHands = errBlocks[0]->Traversal(Hands, false);
         if (errBlocks[0]->IgnoreEyesJudge(Hands))
-            readyHands->AddRange(errBlocks[1]->Traversal(Hands, false));
+            for each (auto tile in errBlocks[1]->Traversal(Hands, false))
+                AddReadyHand(readyHands, tile);
         break;
     }
     // 有三块不完整型（两块半不完整型（3n+1），一块雀头完整型（3n+2））
@@ -98,11 +102,11 @@ inline List<Tile ^> ^ Opponent::ReadyHandJudge()
     }
     }
 
-    // 如果有听（七对子），则为二杯口，删除七对子的听牌，否则会重复
-    if (sevenPairsFlag && readyHands->Count > 1)
-        readyHands->RemoveAt(0);
+    if (sevenPairs != nullptr)
+        AddReadyHand(readyHands, sevenPairs);
     return readyHands;
 }
+
 /// <summary>
 /// 国士牌型判断
 /// </summary>
@@ -110,6 +114,9 @@ inline List<Tile ^> ^ Opponent::ReadyHandJudge()
 inline List<Tile ^> ^ Opponent::ThirteenOrphansJudge()
 {
     auto tempReturn = new List<Tile ^>();
+    if (Hands->Count != 13)
+        return tempReturn;
+
     // 是否缺了某张幺九牌（0或1）
     auto shortage = false;
     // 是否多了某张幺九牌（0或1）
@@ -151,6 +158,9 @@ inline List<Tile ^> ^ Opponent::ThirteenOrphansJudge()
 /// <returns>听牌</returns>
 inline Tile ^ Opponent::SevenPairsJudge()
 {
+    if (Hands->Count != 13)
+        return nullptr;
+
     // 多出来的单张
     auto single = false;
     // 该单张牌位置
@@ -265,13 +275,11 @@ inline System::Tuple<List<Tile ^> ^, Block ^, Tile ^> ^ Opponent::JointBlocks(Bl
         return nullptr;
     // 临时记录中间隔的牌（可能是铳牌）
     auto tempReadyHands = new Tile(Hands[frontBlock->LastLoc()]->Val + 1);
-    // 临时用来判断的牌组
-    auto jointedHands = new List<Tile ^>();
     // 这两块不完整型总张数
     auto jointedBlock = new Block(0);
     jointedBlock->Len = frontBlock->Len + 1 + followBlock->Len;
     // 复制该不完整型所有牌
-    jointedHands->AddRange(Hands->GetRange(frontBlock->FirstLoc, jointedBlock->Len - 1));
+    auto jointedHands = Hands->GetRange(frontBlock->FirstLoc, jointedBlock->Len - 1);
     // 插入一张中间隔的牌
     jointedHands->Insert(frontBlock->Len, tempReadyHands);
     return new System::Tuple<List<Tile ^> ^, Block ^, Tile ^>(jointedHands, jointedBlock, tempReadyHands);

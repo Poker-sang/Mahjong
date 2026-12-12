@@ -28,11 +28,10 @@ public class Opponent
     /// <param name="index">打的牌的序号</param>
     public Tile TileOut(int index)
     {
-        // 放入牌河
-        Discards.Add(Hands[index]);
-        // 删除元素
+        var tile = Hands[index];
+        Discards.Add(tile);
         Hands.RemoveAt(index);
-        return Hands[index];
+        return tile;
     }
 
     /// <summary>
@@ -40,16 +39,7 @@ public class Opponent
     /// </summary>
     /// <param name="tile">进张</param>
     /// <returns>插入牌的位置</returns>
-    public int TileIn(Tile tile)
-    {
-        var index = 0;
-        // 找到进张插入的位置
-        while (index < Hands.Count && tile.Val > Hands[index].Val)
-            ++index;
-        // 插入牌
-        Hands.Insert(index, tile);
-        return index;
-    }
+    public int TileIn(Tile tile) => Hands.TileIn(tile);
 
     /// <summary>
     /// 验证算法时，根据现有手牌数量添加副露
@@ -67,23 +57,19 @@ public class Opponent
     /// <returns>听的牌</returns>
     public IEnumerable<Tile> ReadyHandJudge()
     {
-        var readyHands = new List<Tile>();
-        var sevenPairsFlag = false;
+        if (Hands.Count > 13 || Hands.Count % 3 is not 1)
+            return [];
 
-        // 如果没有副露（特殊牌型判断）
-        if (Melds.Count is 0)
+        Tile? sevenPairs = null;
+        if (Hands.Count is 13 && Melds.Count is 0)
         {
             if (ThirteenOrphansJudge().ToArray() is { Length: not 0 } readyHandsList)
                 return readyHandsList;
 
-            if (SevenPairsJudge() is { } tile)
-            {
-                readyHands.Add(tile);
-                sevenPairsFlag = true;
-            }
-            // 有可能复合二杯口，故听牌后不退出（会进入case 1或2）
+            sevenPairs = SevenPairsJudge();
         }
 
+        var readyHands = new List<Tile>();
         var errBlocks = GetBlocks(out var blocks);
 
         // 不完整型块数
@@ -161,10 +147,10 @@ public class Opponent
             }
         }
 
-        // 如果是七对子，且听多张牌，则为二杯口，删除七对子的听牌，否则会重复
-        if (sevenPairsFlag && readyHands.Count > 1)
-            readyHands.RemoveAt(0);
-        return readyHands;
+        // 块内遍历、跨块连接和七对子可能听同一张牌
+        if (sevenPairs is { } tile)
+            readyHands.Add(tile);
+        return readyHands.Distinct();
     }
 
     /// <summary>
@@ -183,12 +169,10 @@ public class Opponent
             return null;
         // 临时记录中间隔的牌（可能是铳牌）
         var tempReadyHands = new Tile(Hands[frontBlock.LastLoc].Val + 1);
-        // 临时用来判断的牌组
-        var jointedHands = new List<Tile>();
         // 这两块不完整型总张数
         var jointedBlock = new Block(0, frontBlock.Len + 1 + followBlock.Len);
         // 复制该不完整型所有牌
-        jointedHands.AddRange(Hands.GetRange(frontBlock.Loc, jointedBlock.Len - 1));
+        var jointedHands = Hands.GetRange(frontBlock.Loc, jointedBlock.Len - 1);
         // 插入一张中间隔的牌
         jointedHands.Insert(frontBlock.Len, tempReadyHands);
         return (jointedHands, jointedBlock, tempReadyHands);
